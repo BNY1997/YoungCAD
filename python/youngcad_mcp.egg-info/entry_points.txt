@@ -1,0 +1,2 @@
+[console_scripts]
+youngcad-mcp = youngcad_mcp.server:main

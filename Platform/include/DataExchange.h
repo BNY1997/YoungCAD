@@ -6,6 +6,9 @@
 
 #include <TopoDS_Shape.hxx>
 
+#include <cstdint>
+#include <vector>
+
 struct DataExchangeOptions
 {
     double meshDeflection = 0.1;
@@ -16,5 +19,15 @@ struct DataExchangeOptions
 };
 
 osg::ref_ptr<osg::Node> convertTopoDSImageToOSG(const TopoDS_Shape& shape, const DataExchangeOptions& options = DataExchangeOptions());
+
+struct PreviewMeshData
+{
+    std::vector<float> positions;
+    std::vector<std::uint32_t> indices;
+};
+
+osg::ref_ptr<osg::Node> convertPreviewMeshToOSG(
+    const PreviewMeshData& mesh,
+    const DataExchangeOptions& options = DataExchangeOptions());
 
 #endif

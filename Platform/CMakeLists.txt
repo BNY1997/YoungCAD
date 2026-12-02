@@ -57,6 +57,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt5::Xml 
     Qt5::Concurrent 
     Qt5::Sql 
+    Qt5::Network
     OSG::OSG 
     OSG::VIEWER
     OSG::DB 

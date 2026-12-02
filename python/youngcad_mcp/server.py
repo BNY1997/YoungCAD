@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import uuid
+import socket
 from pathlib import Path
 from typing import Optional
 
@@ -27,37 +28,45 @@ KERNEL_EXE = os.environ.get("YOUNGCAD_KERNEL", _default_kernel_path())
 
 mcp = FastMCP("YoungCAD Geometry")
 kernel = None
+KERNEL_HOST = ("127.0.0.1", 27182)
 
 
-def _start_kernel() -> subprocess.Popen[str]:
-    global kernel
-    if kernel is None or kernel.poll() is not None:
-        kernel = subprocess.Popen(
-            [KERNEL_EXE, "--stdio"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-        )
-    return kernel
+def _start_kernel() -> socket.socket:
+    try:
+        connection = socket.create_connection(KERNEL_HOST, timeout=5)
+        connection.settimeout(10)
+        return connection
+    except OSError:
+        global kernel
+        if kernel is None or kernel.poll() is not None:
+            kernel = subprocess.Popen(
+                [KERNEL_EXE, "--tcp"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        connection = socket.create_connection(KERNEL_HOST, timeout=5)
+        connection.settimeout(10)
+        return connection
 
 
 def _call(method: str, params: dict) -> dict:
-    process = _start_kernel()
+    connection = _start_kernel()
     request_id = str(uuid.uuid4())
     request = {"request_id": request_id, "method": method, **params}
-    if process.stdin is None or process.stdout is None:
-        raise RuntimeError("Geometry kernel IPC pipes are unavailable")
-
-    process.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
-    process.stdin.flush()
-    line = process.stdout.readline()
-    if not line:
-        raise RuntimeError(
-            process.stderr.read() if process.stderr is not None
-            else "Geometry kernel exited"
-        )
+    connection.sendall(
+        (json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8")
+    )
+    chunks = []
+    while True:
+        chunk = connection.recv(4096)
+        if not chunk:
+            raise RuntimeError("Geometry kernel closed the connection")
+        chunks.append(chunk)
+        if b"\n" in chunk:
+            break
+    connection.close()
+    line = b"".join(chunks).split(b"\n", 1)[0]
 
     response = json.loads(line)
     if not response.get("ok"):

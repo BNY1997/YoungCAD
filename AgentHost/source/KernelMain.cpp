@@ -5,6 +5,12 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cstring>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
 
 using youngcad::GeometryDocument;
 
@@ -286,15 +292,85 @@ std::string processRequest(GeometryDocument& document,
 }
 }
 
-int main()
+int main(int argc, char** argv)
 {
     GeometryDocument document;
-    std::string line;
-    while (std::getline(std::cin, line))
+    const bool tcpMode = argc > 1 &&
+                         std::string(argv[1]) == "--tcp";
+
+    if (!tcpMode)
     {
-        if (line.empty())
-            continue;
-        std::cout << processRequest(document, line) << std::endl;
+        std::string line;
+        while (std::getline(std::cin, line))
+        {
+            if (line.empty())
+                continue;
+            std::cout << processRequest(document, line) << std::endl;
+        }
+        return 0;
     }
-    return 0;
+
+#ifdef _WIN32
+    WSADATA data;
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0)
+        return 1;
+
+    SOCKET server = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (server == INVALID_SOCKET)
+    {
+        WSACleanup();
+        return 1;
+    }
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(27182);
+
+    if (bind(server, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR ||
+        listen(server, SOMAXCONN) == SOCKET_ERROR)
+    {
+        closesocket(server);
+        WSACleanup();
+        return 1;
+    }
+
+    for (;;)
+    {
+        SOCKET client = accept(server, nullptr, nullptr);
+        if (client == INVALID_SOCKET)
+            continue;
+
+        std::string received;
+        char buffer[4096];
+        for (;;)
+        {
+            const int count = recv(client, buffer, sizeof(buffer), 0);
+            if (count <= 0)
+                break;
+
+            received.append(buffer, static_cast<size_t>(count));
+            size_t newline = received.find('\n');
+            while (newline != std::string::npos)
+            {
+                const std::string request = received.substr(0, newline);
+                received.erase(0, newline + 1);
+                const std::string response =
+                    processRequest(document, request);
+                const std::string framed = response + "\n";
+                send(client, framed.c_str(),
+                     static_cast<int>(framed.size()), 0);
+                shutdown(client, SD_SEND);
+                closesocket(client);
+                client = INVALID_SOCKET;
+                newline = received.find('\n');
+            }
+            if (client == INVALID_SOCKET)
+                break;
+        }
+        closesocket(client);
+    }
+#else
+    return 1;
+#endif
 }

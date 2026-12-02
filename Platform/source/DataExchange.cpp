@@ -289,3 +289,35 @@ osg::ref_ptr<osg::Node> convertTopoDSImageToOSG(const TopoDS_Shape& shape, const
 
     return geode;
 }
+
+osg::ref_ptr<osg::Node> convertPreviewMeshToOSG(
+    const PreviewMeshData& mesh,
+    const DataExchangeOptions& options)
+{
+    osg::ref_ptr<osg::Geode> geode = new osg::Geode();
+    osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry();
+
+    osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array();
+    vertices->reserve(mesh.positions.size() / 3);
+    for (size_t index = 0; index + 2 < mesh.positions.size(); index += 3)
+        vertices->push_back(osg::Vec3(
+            mesh.positions[index],
+            mesh.positions[index + 1],
+            mesh.positions[index + 2]));
+
+    osg::ref_ptr<osg::DrawElementsUInt> triangles =
+        new osg::DrawElementsUInt(osg::PrimitiveSet::TRIANGLES);
+    triangles->reserve(mesh.indices.size());
+    for (std::uint32_t index : mesh.indices)
+        triangles->push_back(index);
+
+    osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array();
+    colors->push_back(osg::Vec4(0.7f, 0.7f, 0.7f, 1.0f));
+    geometry->setVertexArray(vertices);
+    geometry->setColorArray(colors, osg::Array::BIND_OVERALL);
+    geometry->addPrimitiveSet(triangles);
+    geometry->getOrCreateStateSet()->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
+
+    geode->addDrawable(geometry);
+    return geode;
+}

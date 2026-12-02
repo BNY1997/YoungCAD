@@ -4,8 +4,6 @@
 #include <string>
 #include <vector>
 
-#include <TopoDS_Shape.hxx>
-
 #include <osg/Group>
 #include <osg/Node>
 #include <osg/ref_ptr>
@@ -13,20 +11,19 @@
 /*!
  * \brief One record held inside ShapePool.
  *
- * `shape` is the original OCCT geometry.  For objects loaded from mesh files
- * (OBJ / point-cloud TXT) the shape is null (TopoDS_Shape::IsNull() == true).
- * `node` is the corresponding OSG renderable that lives in the scene graph.
+ * `geometryId` identifies the corresponding headless geometry object.
+ * `node` is only a derived OSG preview.
  */
 struct ShapeEntry
 {
     int          id   = 0;
     std::string  name;
-    TopoDS_Shape shape;                  ///< OCCT geometry (may be null)
-    osg::ref_ptr<osg::Node> node;        ///< OSG scene-graph node
+    std::string  geometryId;
+    osg::ref_ptr<osg::Node> node;
 };
 
 /*!
- * \brief In-memory pool that owns all OCCT / OSG objects added to the viewer.
+ * \brief In-memory pool that owns only visualization records for the viewer.
  *
  * The pool maintains an internal osg::Group that aggregates every node.
  * Pass getRoot() to OSGWidget::setSceneData() once during initialisation;
@@ -35,12 +32,12 @@ struct ShapeEntry
  *
  * CRUD summary
  * ─────────────────────────────────────────────────────────────────────────
- *  Create  │ add(name, shape, node)   – OCCT shape + OSG node
+ *  Create  │ add(name, geometryId, node) – geometry ID + preview node
  *           │ addNode(name, node)      – OSG-only (mesh file, OBJ…)
  *  Read    │ get(id)                  – single entry by ID
  *           │ getAll()                 – all entries
  *           │ findByName(name)         – first matching ID or -1
- *  Update  │ updateShape(id, …)       – replace geometry and node
+ *  Update  │ updateNode(id, …)        – replace preview node
  *           │ rename(id, newName)      – change entry name
  *  Delete  │ remove(id)               – remove one entry
  *           │ clear()                  – remove all entries
@@ -60,10 +57,10 @@ public:
 
     // ── Create ────────────────────────────────────────────────────────────
 
-    /// Add an OCCT shape together with its OSG representation.
+    /// Add a geometry preview with its stable geometry ID.
     /// Returns the newly assigned ID (always > 0).
     int add(const std::string& name,
-            const TopoDS_Shape& shape,
+            const std::string& geometryId,
             osg::ref_ptr<osg::Node> node);
 
     /// Add a node that has no corresponding OCCT shape (e.g. OBJ / TXT files).
@@ -90,9 +87,7 @@ public:
     /// Replace the OCCT shape and the OSG node of an existing entry.
     /// The old node is removed from the scene and the new node is inserted.
     /// Returns false if the ID does not exist.
-    bool updateShape(int id,
-                     const TopoDS_Shape& newShape,
-                     osg::ref_ptr<osg::Node> newNode);
+    bool updateNode(int id, osg::ref_ptr<osg::Node> newNode);
 
     /// Rename an existing entry.  Returns false if the ID does not exist.
     bool rename(int id, const std::string& newName);

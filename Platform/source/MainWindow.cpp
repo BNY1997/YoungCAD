@@ -24,12 +24,11 @@
 #include "ui_MainWindow.h"
 #include "BusyTodoDialog.h"
 #include <QThread>
-#include <BRepPrimAPI_MakeBox.hxx>
-#include <BRepPrimAPI_MakeSphere.hxx>
-#include <BRepPrimAPI_MakeCone.hxx>
 // move conversion implementation to DataExchange module
 #include "DataExchange.h"
 #include "DataIO.h"
+#include <QJsonArray>
+#include <QJsonObject>
 
 namespace
 {
@@ -83,6 +82,11 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
 
 	connect(ui->action_text, &QAction::triggered, this, &MainWindow::onOpenTxtFile);
 	createViewControlPanel();
+
+	m_kernelSyncTimer = new QTimer(this);
+	connect(m_kernelSyncTimer, &QTimer::timeout,
+			this, &MainWindow::syncKernelDocument);
+	m_kernelSyncTimer->start(500);
 }
 
 MainWindow::~MainWindow()
@@ -186,36 +190,31 @@ void MainWindow::readObjModel(const std::string& filePath)
 
 void MainWindow::onCreateOCCCube()
 {
-	TopoDS_Shape shape = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
-	osg::ref_ptr<osg::Node> node = convertTopoDSImageToOSG(shape, createDataExchangeOptions());
-	const int modelId = m_shapePool.add("Cube", shape, node);
-	tagNodeWithModelId(modelId);
-	registerModel(modelId, QStringLiteral("Cube"), true);
-	if (m_osgWidget)
-		m_osgWidget->update();
+	const QJsonObject response =
+		m_kernelClient.createBox(QStringLiteral("Cube"), 0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
+	if (!response.value(QStringLiteral("ok")).toBool(false))
+	{
+		const QJsonObject error = response.value(QStringLiteral("error")).toObject();
+		QMessageBox::warning(this, tr("Geometry Kernel"),
+			QString::fromStdString(error.value(QStringLiteral("message")).toString().toStdString()));
+		return;
+	}
+
+	const QString geometryId =
+		response.value(QStringLiteral("result")).toObject().value(QStringLiteral("object_id")).toString();
+	refreshKernelPreview(geometryId, QStringLiteral("Cube"));
 }
 
 void MainWindow::onCreateOCCCone()
 {
-	// Radius1, Radius2, Height
-	TopoDS_Shape shape = BRepPrimAPI_MakeCone(5.0, 0.0, 10.0).Shape();
-	osg::ref_ptr<osg::Node> node = convertTopoDSImageToOSG(shape, createDataExchangeOptions());
-	const int modelId = m_shapePool.add("Cone", shape, node);
-	tagNodeWithModelId(modelId);
-	registerModel(modelId, QStringLiteral("Cone"), true);
-	if (m_osgWidget)
-		m_osgWidget->update();
+	QMessageBox::information(this, tr("Geometry Kernel"),
+		tr("Cone creation is not yet exposed by the native geometry kernel."));
 }
 
 void MainWindow::onCreateOCCSphere()
 {
-	TopoDS_Shape shape = BRepPrimAPI_MakeSphere(5.0).Shape();
-	osg::ref_ptr<osg::Node> node = convertTopoDSImageToOSG(shape, createDataExchangeOptions());
-	const int modelId = m_shapePool.add("Sphere", shape, node);
-	tagNodeWithModelId(modelId);
-	registerModel(modelId, QStringLiteral("Sphere"), true);
-	if (m_osgWidget)
-		m_osgWidget->update();
+	QMessageBox::information(this, tr("Geometry Kernel"),
+		tr("Sphere creation is not yet exposed by the native geometry kernel."));
 }
 
 void MainWindow::onTreeModelSelected(int modelId)
@@ -246,6 +245,110 @@ void MainWindow::onDeleteModelRequested(int modelId)
 		if (m_osgWidget->selectedModelId() == modelId)
 			m_osgWidget->selectModelById(-1);
 		m_osgWidget->update();
+	}
+}
+
+void MainWindow::refreshKernelPreview(const QString& geometryId,
+									  const QString& name,
+									  bool replaceExisting)
+{
+	const QJsonObject response = m_kernelClient.getPreview(geometryId, 0.1);
+	if (!response.value(QStringLiteral("ok")).toBool(false))
+		return;
+
+	const QJsonObject result = response.value(QStringLiteral("result")).toObject();
+	const QJsonArray positionValues =
+		result.value(QStringLiteral("positions")).toArray();
+	const QJsonArray indexValues =
+		result.value(QStringLiteral("indices")).toArray();
+
+	PreviewMeshData preview;
+	preview.positions.reserve(static_cast<size_t>(positionValues.size()));
+	for (const QJsonValue& value : positionValues)
+		preview.positions.push_back(static_cast<float>(value.toDouble()));
+
+	preview.indices.reserve(static_cast<size_t>(indexValues.size()));
+	for (const QJsonValue& value : indexValues)
+		preview.indices.push_back(static_cast<std::uint32_t>(value.toInt()));
+
+	osg::ref_ptr<osg::Node> node =
+		convertPreviewMeshToOSG(preview, createDataExchangeOptions());
+	if (!node)
+		return;
+
+	if (replaceExisting)
+	{
+		const int existingId = m_shapePool.findByName(name.toStdString());
+		if (existingId >= 0)
+		{
+			m_shapePool.updateNode(existingId, node);
+			tagNodeWithModelId(existingId);
+			if (m_osgWidget)
+				m_osgWidget->update();
+			return;
+		}
+	}
+
+	const int modelId = m_shapePool.add(name.toStdString(), geometryId.toStdString(), node);
+	tagNodeWithModelId(modelId);
+	registerModel(modelId, name, true);
+	if (m_osgWidget)
+	{
+		m_osgWidget->centerView();
+		m_osgWidget->update();
+	}
+}
+
+void MainWindow::syncKernelDocument()
+{
+	const QJsonObject listResponse = m_kernelClient.listObjects();
+	if (!listResponse.value(QStringLiteral("ok")).toBool(false))
+		return;
+
+	const std::uint64_t revision =
+		static_cast<std::uint64_t>(listResponse.value(QStringLiteral("revision")).toDouble());
+	if (revision == m_syncedRevision)
+		return;
+	m_syncedRevision = revision;
+
+	const QJsonArray objects =
+		listResponse.value(QStringLiteral("result")).toObject()
+			.value(QStringLiteral("objects")).toArray();
+
+	QSet<QString> presentIds;
+	for (const QJsonValue& value : objects)
+	{
+		const QJsonObject object = value.toObject();
+		const QString geometryId = object.value(QStringLiteral("id")).toString();
+		const QString name = object.value(QStringLiteral("name")).toString();
+		presentIds.insert(geometryId);
+
+		if (!m_modelIdByGeometryId.contains(geometryId))
+		{
+			refreshKernelPreview(geometryId, name, false);
+			const int modelId = m_shapePool.findByName(name.toStdString());
+			if (modelId >= 0)
+				m_modelIdByGeometryId.insert(geometryId, modelId);
+		}
+		else
+		{
+			refreshKernelPreview(geometryId, name, true);
+		}
+	}
+
+	for (auto it = m_modelIdByGeometryId.begin();
+		 it != m_modelIdByGeometryId.end();)
+	{
+		if (!presentIds.contains(it.key()))
+		{
+			m_shapePool.remove(it.value());
+			m_projectTreeDock->removeModel(it.value());
+			it = m_modelIdByGeometryId.erase(it);
+		}
+		else
+		{
+			++it;
+		}
 	}
 }
 

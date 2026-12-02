@@ -43,7 +43,7 @@ set(OSG_VERSION 3.6.8)
 
 find_package(Qt5
   COMPONENTS
-    Core OpenGL PrintSupport Widgets Xml Concurrent Sql Qml
+    Core OpenGL PrintSupport Widgets Xml Concurrent Sql Qml Network
   REQUIRED
 )
 # TODO: remove since VS 2019

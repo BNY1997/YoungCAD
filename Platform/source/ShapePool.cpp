@@ -21,13 +21,13 @@ int ShapePool::add(ShapeEntry&& entry)
 // ── Create ────────────────────────────────────────────────────────────────
 
 int ShapePool::add(const std::string& name,
-                   const TopoDS_Shape& shape,
+                   const std::string& geometryId,
                    osg::ref_ptr<osg::Node> node)
 {
     ShapeEntry e;
-    e.name  = name;
-    e.shape = shape;
-    e.node  = std::move(node);
+    e.name = name;
+    e.geometryId = geometryId;
+    e.node = std::move(node);
     return add(std::move(e));
 }
 
@@ -70,9 +70,7 @@ bool ShapePool::isEmpty() const { return m_entries.empty(); }
 
 // ── Update ────────────────────────────────────────────────────────────────
 
-bool ShapePool::updateShape(int id,
-                             const TopoDS_Shape& newShape,
-                             osg::ref_ptr<osg::Node> newNode)
+bool ShapePool::updateNode(int id, osg::ref_ptr<osg::Node> newNode)
 {
     auto it = m_entries.find(id);
     if (it == m_entries.end())
@@ -80,7 +78,6 @@ bool ShapePool::updateShape(int id,
 
     // Swap the OSG child atomically so the scene stays consistent.
     m_root->replaceChild(it->second.node, newNode);
-    it->second.shape = newShape;
     it->second.node  = std::move(newNode);
     return true;
 }
