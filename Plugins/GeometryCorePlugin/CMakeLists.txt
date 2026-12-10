@@ -3,8 +3,8 @@ project(GeometryCorePlugin LANGUAGES CXX)
 
 add_library(GeometryCorePlugin MODULE
     source/GeometryCorePlugin.cpp
-    ${CMAKE_SOURCE_DIR}/Platform/source/KernelClient.cpp
-    ${CMAKE_SOURCE_DIR}/Platform/include/KernelClient.h  # 供 AUTOMOC 扫描 Q_OBJECT
+    source/KernelClient.cpp
+    include/KernelClient.h   # 供 AUTOMOC 扫描 Q_OBJECT
 )
 
 set_target_properties(GeometryCorePlugin PROPERTIES
@@ -13,9 +13,7 @@ set_target_properties(GeometryCorePlugin PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
-target_include_directories(GeometryCorePlugin PRIVATE
-    ${CMAKE_SOURCE_DIR}/Platform/include
-)
+target_include_directories(GeometryCorePlugin PRIVATE include)
 
 target_link_libraries(GeometryCorePlugin PRIVATE
     YoungCAD::Core

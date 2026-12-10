@@ -11,9 +11,7 @@ set_target_properties(ProjectTreePlugin PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
-target_include_directories(ProjectTreePlugin PRIVATE
-    ${CMAKE_SOURCE_DIR}/Platform/include
-)
+target_include_directories(ProjectTreePlugin PRIVATE)
 
 target_link_libraries(ProjectTreePlugin PRIVATE
     YoungCAD::Core

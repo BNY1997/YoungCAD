@@ -4,13 +4,13 @@ project(OSGViewerPlugin LANGUAGES CXX)
 add_library(OSGViewerPlugin MODULE
     source/OSGViewerPlugin.cpp
     source/OSGViewerPanel.cpp
-    include/OSGViewerPanel.h                                      # Q_OBJECT in header
-    ${CMAKE_SOURCE_DIR}/Platform/source/OSGWidget.cpp
-    ${CMAKE_SOURCE_DIR}/Platform/source/PickHandler.cpp
-    ${CMAKE_SOURCE_DIR}/Platform/source/ShapePool.cpp
-    ${CMAKE_SOURCE_DIR}/Platform/source/DataExchange.cpp
-    ${CMAKE_SOURCE_DIR}/Platform/source/DataIO.cpp
-    ${CMAKE_SOURCE_DIR}/Platform/include/OSGWidget.h              # Q_OBJECT + signals
+    source/OSGWidget.cpp
+    source/PickHandler.cpp
+    source/ShapePool.cpp
+    source/DataExchange.cpp
+    source/DataIO.cpp
+    include/OSGViewerPanel.h   # Q_OBJECT in header
+    include/OSGWidget.h        # Q_OBJECT + signals
 )
 
 set_target_properties(OSGViewerPlugin PROPERTIES
@@ -21,8 +21,6 @@ set_target_properties(OSGViewerPlugin PROPERTIES
 
 target_include_directories(OSGViewerPlugin PRIVATE
     include
-    ${CMAKE_SOURCE_DIR}/Platform/include
-    ${CMAKE_SOURCE_DIR}/Common/include
     ${OpenCASCADE_INCLUDE_DIR}
 )
 
