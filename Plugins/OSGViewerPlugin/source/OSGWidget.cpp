@@ -9,8 +9,6 @@
 #include <osg/Light>
 #include <osg/LightSource>
 #include <osg/Material>
-#include <osg/Shape>
-#include <osg/ShapeDrawable>
 #include <osg/StateSet>
 
 #include <osgDB/WriteFile>
@@ -20,6 +18,7 @@
 #include <osgGA/TrackballManipulator>
 
 #include <osgUtil/IntersectionVisitor>
+#include <osgUtil/LineSegmentIntersector>
 #include <osgUtil/PolytopeIntersector>
 
 #include <osgViewer/View>
@@ -36,6 +35,8 @@
 #include <QKeyEvent>
 #include <QPainter>
 #include <QWheelEvent>
+#include <QTimer>
+#include <QFile>
 
 namespace
 {
@@ -112,44 +113,42 @@ osg::Node* findByModelIdRecursive(osg::Node* node, int modelId)
 
 }
 
-namespace osgWidget
-{
-	void Viewer::setupThreading()
-	{
-		if (_threadingModel == SingleThreaded)
-		{
-			if (_threadsRunning)
-				stopThreading();
-		}
-		else
-		{
-			if (!_threadsRunning)
-				startThreading();
-		}
-	}
-}
-
 OSGWidget::OSGWidget(QWidget* parent,
 	Qt::WindowFlags f)
-	: QOpenGLWidget(parent,
+	: QGLWidget(parent,
+		nullptr,
 		f)
-	, graphicsWindow_(new osgViewer::GraphicsWindowEmbedded(this->x(),
-		this->y(),
-		this->width(),
-		this->height()))
-	, viewer_(new osgWidget::Viewer)
 	, selectionActive_(false)
 	, selectionFinished_(true)
 {
-	// Enable multisampling for smoother edges
-	QSurfaceFormat format = this->format();
-	format.setSamples(4);
-	this->setFormat(format);
-	
-	osg::DisplaySettings::instance()->setNumMultiSamples(4);
+	// 显式设置 QGLFormat：双缓冲 + 深度缓冲。
+	// 软件渲染（opengl32sw）环境下必须显式启用，否则渲染结果不显示。
+	QGLFormat glFormat;
+	glFormat.setDoubleBuffer(true);
+	glFormat.setDepth(true);
+	glFormat.setRgba(true);
+	this->setFormat(glFormat);
 
-	float aspectRatio = static_cast<float>(this->width()) / static_cast<float>(this->height());
-	auto pixelRatio = this->devicePixelRatio();
+	osg::DisplaySettings::instance()->setNumMultiSamples(1);
+
+	this->setFocusPolicy(Qt::StrongFocus);
+	this->setMinimumSize(100, 100);
+	this->setMouseTracking(true);
+}
+
+void OSGWidget::createOsgView()
+{
+	if (graphicsWindow_.valid())
+		return;
+
+	// 此刻 QGLWidget 的 GL 上下文已就绪（initializeGL 里），
+	// 可安全构造 GraphicsWindowEmbedded。
+	graphicsWindow_ = new osgViewer::GraphicsWindowEmbedded(
+		this->x(), this->y(), this->width(), this->height());
+
+	const float aspectRatio =
+		static_cast<float>(this->width()) / static_cast<float>(std::max(1, this->height()));
+	const auto pixelRatio = this->devicePixelRatio();
 
 	osg::Camera* camera = new osg::Camera;
 	camera->setViewport(0, 0, this->width() * pixelRatio, this->height() * pixelRatio);
@@ -161,7 +160,7 @@ OSGWidget::OSGWidget(QWidget* parent,
 
 	// 1. Light Model (Global Atmosphere/Ambient Light)
 	osg::ref_ptr<osg::LightModel> lightModel = new osg::LightModel();
-	lightModel->setAmbientIntensity(osg::Vec4(0.4f, 0.4f, 0.4f, 1.0f)); // Soft ambient
+	lightModel->setAmbientIntensity(osg::Vec4(0.4f, 0.4f, 0.4f, 1.0f));
 	lightModel->setTwoSided(true);
 	lightModel->setLocalViewer(true);
 	stateSet->setAttributeAndModes(lightModel, osg::StateAttribute::ON);
@@ -169,87 +168,81 @@ OSGWidget::OSGWidget(QWidget* parent,
 	// 2. Main Light (Directional Key Light)
 	osg::ref_ptr<osg::Light> light = new osg::Light;
 	light->setLightNum(0);
-	light->setPosition(osg::Vec4(1.0f, 1.0f, 1.0f, 0.0f)); // Directional light from top-right-front
-	light->setDiffuse(osg::Vec4(0.8f, 0.8f, 0.8f, 1.0f));  // Bright white light
-	light->setSpecular(osg::Vec4(0.5f, 0.5f, 0.5f, 1.0f)); // Moderate specular
-	light->setAmbient(osg::Vec4(0.2f, 0.2f, 0.2f, 1.0f));  // Additional ambient from this light source
+	light->setPosition(osg::Vec4(1.0f, 1.0f, 1.0f, 0.0f));
+	light->setDiffuse(osg::Vec4(0.8f, 0.8f, 0.8f, 1.0f));
+	light->setSpecular(osg::Vec4(0.5f, 0.5f, 0.5f, 1.0f));
+	light->setAmbient(osg::Vec4(0.2f, 0.2f, 0.2f, 1.0f));
 	stateSet->setAttributeAndModes(light, osg::StateAttribute::ON);
-	
-	// Enable features
+
 	stateSet->setMode(GL_LIGHTING, osg::StateAttribute::ON);
 	stateSet->setMode(GL_LIGHT0, osg::StateAttribute::ON);
 	stateSet->setMode(GL_DEPTH_TEST, osg::StateAttribute::ON);
-	stateSet->setMode(GL_NORMALIZE, osg::StateAttribute::ON); // Ensure normals are normalized for lighting
-	stateSet->setMode(GL_MULTISAMPLE, osg::StateAttribute::ON); // Enable Multisampling state
+	stateSet->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
+	stateSet->setMode(GL_MULTISAMPLE, osg::StateAttribute::ON);
+
+	// 创建 CompositeViewer 并立即 SingleThreaded（QGLWidget 直接 framebuffer，兼容）
+	viewer_ = new osgViewer::CompositeViewer;
+	viewer_->setThreadingModel(osgViewer::CompositeViewer::SingleThreaded);
 
 	osgViewer::View* view = new osgViewer::View;
 	view->setCamera(camera);
-	
-	// Disable default headlight to use our custom lighting setup
 	view->setLightingMode(osg::View::NO_LIGHT);
 
-	//view->setSceneData(geode);
-	view->addEventHandler(new osgViewer::StatsHandler);
 #ifdef WITH_PICK_HANDLER
 	view->addEventHandler(new PickHandler(this->devicePixelRatio()));
 #endif
 
 	osgGA::TrackballManipulator* manipulator = new osgGA::TrackballManipulator;
 	manipulator->setAllowThrow(false);
-
 	view->setCameraManipulator(manipulator);
 
 	viewer_->addView(view);
-	viewer_->setThreadingModel(osgViewer::CompositeViewer::SingleThreaded);
 	viewer_->realize();
 
-	// This ensures that the widget will receive keyboard events. This focus
-	// policy is not set by default. The default, Qt::NoFocus, will result in
-	// keyboard events that are ignored.
-	this->setFocusPolicy(Qt::StrongFocus);
-	this->setMinimumSize(100, 100);
+	// 若在创建视图前已设置过场景数据，此处补挂
+	if (m_sceneContent.valid())
+	{
+		view->setSceneData(m_sceneContent.get());
+		view->home();
+	}
 
-	// Ensures that the widget receives mouse move events even though no
-	// mouse button has been pressed. We require this in order to let the
-	// graphics window switch viewports properly.
-	this->setMouseTracking(true);
+	m_osgViewCreated = true;
 }
 
 OSGWidget::~OSGWidget()
 {
 }
 
-void OSGWidget::paintEvent(QPaintEvent* /* paintEvent */)
+void OSGWidget::initializeGL()
 {
-	this->makeCurrent();
+	// 此时 QGLWidget 已创建并激活 GL 上下文
+	createOsgView();
+}
 
-	QPainter painter(this);
-	painter.setRenderHint(QPainter::Antialiasing);
-
-	this->paintGL();
-	drawFloatingAxes(painter);
-
-#ifdef WITH_SELECTION_PROCESSING
-	if (selectionActive_ && !selectionFinished_)
-	{
-		painter.setPen(Qt::black);
-		painter.setBrush(Qt::transparent);
-		painter.drawRect(makeRectangle(selectionStart_, selectionEnd_));
-	}
-#endif
-
-	painter.end();
-
-	this->doneCurrent();
+void OSGWidget::paintEvent(QPaintEvent* /*paintEvent*/)
+{
+	// 显式控制渲染流程：makeCurrent → 渲染 → swapBuffers → doneCurrent。
+	// 确保 OSG 渲染结果正确交换到前缓冲显示。
+	makeCurrent();
+	paintGL();
+	swapBuffers();
+	doneCurrent();
 }
 
 void OSGWidget::paintGL()
 {
-	viewer_->frame();
+	if (!viewer_.valid())
+		createOsgView();
+
+	if (viewer_.valid())
+		viewer_->frame();
 }
 
 void OSGWidget::resizeGL(int width, int height)
 {
+	if (!graphicsWindow_.valid())
+		return;
+
 	this->getEventQueue()->windowResize(this->x(), this->y(), width, height);
 	graphicsWindow_->resized(this->x(), this->y(), width, height);
 
@@ -272,8 +265,8 @@ void OSGWidget::keyPressEvent(QKeyEvent* event)
 	}
 	else if (event->key() == Qt::Key_D)
 	{
-		osgDB::writeNodeFile(*viewer_->getView(0)->getSceneData(),
-			"/tmp/sceneGraph.osg");
+		if (viewer_.valid() && viewer_->getView(0) && viewer_->getView(0)->getSceneData())
+			osgDB::writeNodeFile(*viewer_->getView(0)->getSceneData(), "/tmp/sceneGraph.osg");
 
 		return;
 	}
@@ -433,7 +426,7 @@ void OSGWidget::wheelEvent(QWheelEvent* event)
 
 bool OSGWidget::event(QEvent* event)
 {
-	bool handled = QOpenGLWidget::event(event);
+	bool handled = QGLWidget::event(event);
 
 	// This ensures that the OSG widget is always going to be repainted after the
 	// user performed some interaction. Doing this in the event handler ensures
@@ -459,28 +452,31 @@ bool OSGWidget::event(QEvent* event)
 
 void OSGWidget::onHome()
 {
-	osgViewer::ViewerBase::Views views;
-	viewer_->getViews(views);
+	if (!viewer_.valid())
+		return;
 
-	for (std::size_t i = 0; i < views.size(); i++)
-	{
-		osgViewer::View* view = views.at(i);
-		view->home();
-	}
+	osgViewer::View* view = viewer_->getView(0);
+	if (!view)
+		return;
+
+	view->home();
 }
 
 void OSGWidget::onResize(int width, int height)
 {
-	std::vector<osg::Camera*> cameras;
-	viewer_->getCameras(cameras);
+	if (!viewer_.valid() || !viewer_->getView(0) || !viewer_->getView(0)->getCamera())
+		return; // 视图尚未创建
 
 	auto pixelRatio = this->devicePixelRatio();
 
-	cameras[0]->setViewport(0, 0, width * pixelRatio, height * pixelRatio);
+	viewer_->getView(0)->getCamera()->setViewport(0, 0, width * pixelRatio, height * pixelRatio);
 }
 
 osgGA::EventQueue* OSGWidget::getEventQueue() const
 {
+	if (!graphicsWindow_.valid())
+		return nullptr; // 视图尚未创建
+
 	osgGA::EventQueue* eventQueue = graphicsWindow_->getEventQueue();
 
 	if (eventQueue)
@@ -519,29 +515,17 @@ void OSGWidget::processSelection()
 
 	osgUtil::IntersectionVisitor iv(polytopeIntersector);
 
-	for (unsigned int viewIndex = 0; viewIndex < viewer_->getNumViews(); viewIndex++)
+	if (viewer_.valid() && viewer_->getView(0) && viewer_->getView(0)->getCamera())
 	{
-		qDebug() << "View index:" << viewIndex;
+		viewer_->getView(0)->getCamera()->accept(iv);
 
-		osgViewer::View* view = viewer_->getView(viewIndex);
+		if (polytopeIntersector->containsIntersections())
+		{
+			auto intersections = polytopeIntersector->getIntersections();
 
-		if (!view)
-			throw std::runtime_error("Unable to obtain valid view for selection processing");
-
-		osg::Camera* camera = view->getCamera();
-
-		if (!camera)
-			throw std::runtime_error("Unable to obtain valid camera for selection processing");
-
-		camera->accept(iv);
-
-		if (!polytopeIntersector->containsIntersections())
-			continue;
-
-		auto intersections = polytopeIntersector->getIntersections();
-
-		for (auto&& intersection : intersections)
-			qDebug() << "Selected a drawable:" << QString::fromStdString(intersection.drawable->getName());
+			for (auto&& intersection : intersections)
+				qDebug() << "Selected a drawable:" << QString::fromStdString(intersection.drawable->getName());
+		}
 	}
 #endif
 }
@@ -553,14 +537,17 @@ void OSGWidget::setSceneData(const osg::ref_ptr<osg::Node>& node)
 
 	m_sceneContent = node.get();
 
-	osgViewer::ViewerBase::Views views;
-	viewer_->getViews(views);
-
-	for (auto* view : views)
+	// viewer_ 可能尚未创建，此时仅保存 m_sceneContent，
+	// createOsgView() 里会补挂场景数据。
+	if (!viewer_.valid())
 	{
-		if (!view)
-			continue;
+		this->update();
+		return;
+	}
 
+	osgViewer::View* view = viewer_->getView(0);
+	if (view)
+	{
 		view->setSceneData(node.get());
 		view->home();
 	}
@@ -570,11 +557,11 @@ void OSGWidget::setSceneData(const osg::ref_ptr<osg::Node>& node)
 
 void OSGWidget::setStandardView(StandardView viewType)
 {
-	osgViewer::View* view = viewer_->getView(0);
-	if (!view)
+	if (!viewer_.valid() || !viewer_->getView(0))
 		return;
 
-	osgGA::CameraManipulator* manipulator = view->getCameraManipulator();
+	osgViewer::View* view = viewer_->getView(0);
+
 	osg::Node* target = m_sceneContent.valid() ? m_sceneContent.get() : view->getSceneData();
 	const osg::Vec3d center = safeSceneCenter(target);
 	const double radius = safeSceneRadius(target);
@@ -611,12 +598,13 @@ void OSGWidget::setStandardView(StandardView viewType)
 		break;
 	}
 
+	osgGA::CameraManipulator* manipulator = view->getCameraManipulator();
 	if (manipulator)
 	{
 		manipulator->setHomePosition(eye, center, up, false);
 		view->home();
 	}
-	else
+	else if (view->getCamera())
 	{
 		view->getCamera()->setViewMatrixAsLookAt(eye, center, up);
 	}
@@ -664,9 +652,10 @@ int OSGWidget::selectedModelId() const
 
 int OSGWidget::pickModelIdAt(const QPoint& pos) const
 {
-	osgViewer::View* view = viewer_->getView(0);
-	if (!view)
+	if (!viewer_.valid() || !viewer_->getView(0))
 		return -1;
+
+	osgViewer::View* view = viewer_->getView(0);
 
 	osgUtil::LineSegmentIntersector::Intersections intersections;
 	const auto pixelRatio = this->devicePixelRatio();
@@ -731,55 +720,5 @@ void OSGWidget::clearHighlight()
 	m_selectedNode = nullptr;
 	m_previousMaterial = nullptr;
 	m_selectedNodeHadMaterial = false;
-}
-
-void OSGWidget::drawFloatingAxes(QPainter& painter) const
-{
-	osgViewer::View* view = viewer_->getView(0);
-	if (!view || !view->getCamera())
-		return;
-
-	osg::Vec3d eye, center, up;
-	view->getCamera()->getViewMatrixAsLookAt(eye, center, up);
-	osg::Vec3d forward = center - eye;
-	if (forward.length2() < 1e-12)
-		return;
-	forward.normalize();
-
-	osg::Vec3d right = forward ^ up;
-	if (right.length2() < 1e-12)
-		return;
-	right.normalize();
-
-	osg::Vec3d cameraUp = right ^ forward;
-	if (cameraUp.length2() < 1e-12)
-		return;
-	cameraUp.normalize();
-
-	const int margin = 18;
-	const QPoint centerPt(width() - margin - 56, height() - margin - 56);
-	const int axisLength = 42;
-
-	painter.setPen(Qt::NoPen);
-	painter.setBrush(QColor(255, 255, 255, 210));
-	painter.drawEllipse(centerPt, 56, 56);
-
-	auto drawAxis = [&](const osg::Vec3d& worldDir, const QColor& color, const QString& label) {
-		const double sx = worldDir * right;
-		const double sy = worldDir * cameraUp;
-		const QPoint endPt(centerPt.x() + static_cast<int>(sx * axisLength),
-			centerPt.y() - static_cast<int>(sy * axisLength));
-
-		QPen pen(color, 2.5);
-		painter.setPen(pen);
-		painter.drawLine(centerPt, endPt);
-		painter.setBrush(color);
-		painter.drawEllipse(endPt, 3, 3);
-		painter.drawText(endPt + QPoint(5, -4), label);
-	};
-
-	drawAxis(osg::Vec3d(1.0, 0.0, 0.0), QColor(220, 60, 60), QStringLiteral("X"));
-	drawAxis(osg::Vec3d(0.0, 1.0, 0.0), QColor(50, 180, 70), QStringLiteral("Y"));
-	drawAxis(osg::Vec3d(0.0, 0.0, 1.0), QColor(60, 110, 235), QStringLiteral("Z"));
 }
 

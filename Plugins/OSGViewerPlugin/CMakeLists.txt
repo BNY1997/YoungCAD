@@ -36,6 +36,7 @@ target_link_libraries(OSGViewerPlugin PRIVATE
     OSG::UTIL
     OSG::GA
     OSG::THREADS
+    opengl32
     TKernel
     TKMath
     TKG3d

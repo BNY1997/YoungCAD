@@ -19,6 +19,10 @@
 
 int main(int argc, char* argv[])
 {
+    // 强制使用桌面 OpenGL（WGL），避免 Qt 尝试 ANGLE/EGL 导致 QGLWidget 渲染失效。
+    // 本机无硬件 GPU，Qt 会回退到 opengl32sw（Mesa 软件渲染）。
+    QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL);
+
     QApplication app(argc, argv);
     app.setApplicationName("YoungCAD");
     app.setApplicationVersion("1.0.0");
@@ -56,10 +60,6 @@ int main(int argc, char* argv[])
             failedPlugins << name;
 #endif
         }
-        else
-        {
-            qDebug("插件已加载: %s", qPrintable(name));
-        }
     };
 
     loadPlugin("FwConsolePlugin");
@@ -68,7 +68,6 @@ int main(int argc, char* argv[])
     loadPlugin("OSGViewerPlugin");
     loadPlugin("ProjectTreePlugin");
 
-    // 显示加载失败的插件（如有）
     if (!failedPlugins.isEmpty())
     {
         QMessageBox::warning(&mainWindow, "插件加载失败",
@@ -77,22 +76,9 @@ int main(int argc, char* argv[])
 
     const auto& panels = youngcad::PanelRegistry::instance().panels();
 
-    // 失败时弹窗提示
-    if (!failedPlugins.isEmpty())
-    {
-        QMessageBox::warning(nullptr, "插件加载失败",
-            "以下插件无法加载：\n" + failedPlugins.join("\n") +
-            "\n\n已加载插件: " + QString::number(pm.loadedPlugins().size()) +
-            "\nPanelRegistry 面板数: " + QString::number(static_cast<int>(panels.size())));
-    }
-
     for (const auto& entry : panels)
     {
         auto* widget = reinterpret_cast<QWidget*>(entry.widgetPtr);
-        qDebug("  面板: %s  type=%d  widget=%p",
-               entry.title.c_str(),
-               static_cast<int>(entry.type),
-               static_cast<void*>(widget));
 
         if (entry.type == youngcad::PanelType::Workspace)
             mainWindow.addWorkspaceWidgetDirect(widget);

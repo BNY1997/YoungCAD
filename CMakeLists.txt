@@ -12,15 +12,10 @@ project(SDK
   LANGUAGES CXX
 )
 
+# 输出目录：只给出根目录，多配置生成器会自动追加 /Debug /Release 子目录。
+# 不要用 ${CMAKE_BUILD_TYPE} 拼接，否则 Release 产物会被写进 Debug 目录。
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/build/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/build/bin)
-if(CMAKE_CONFIGURATION_TYPES)
-  foreach(config ${CMAKE_CONFIGURATION_TYPES})
-    string(TOUPPER "${config}" config_upper)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${config_upper} ${CMAKE_SOURCE_DIR}/build/bin/${CMAKE_BUILD_TYPE})
-    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_${config_upper} ${CMAKE_SOURCE_DIR}/build/bin/${CMAKE_BUILD_TYPE})
-  endforeach()
-endif()
 
 list(APPEND CMAKE_MODULE_PATH
   ${CMAKE_SOURCE_DIR}/cmake

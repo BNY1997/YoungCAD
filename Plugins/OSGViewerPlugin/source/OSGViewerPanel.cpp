@@ -13,6 +13,7 @@
 #include <QFrame>
 #include <QResizeEvent>
 #include <QVBoxLayout>
+#include <QLabel>
 
 // ShapePool 是此插件内部的，存为静态成员以避免头文件引入 OSG 依赖
 static ShapePool s_shapePool;
