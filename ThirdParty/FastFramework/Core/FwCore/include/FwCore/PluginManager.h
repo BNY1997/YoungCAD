@@ -6,6 +6,15 @@
 #include <vector>
 #include <memory>
 
+// Macro for plugin entry-point functions.
+// On Windows/MSVC, extern "C" alone does NOT export from a DLL;
+// __declspec(dllexport) is required so that GetProcAddress can find them.
+#ifdef _WIN32
+#  define FW_PLUGIN_EXPORT __declspec(dllexport)
+#else
+#  define FW_PLUGIN_EXPORT
+#endif
+
 namespace fw {
 
 // Plugin descriptor returned by a loaded plugin.

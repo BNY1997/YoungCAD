@@ -173,5 +173,5 @@ private:
     ProjectTreePanel* m_panel_{nullptr};
 };
 
-extern "C" fw::PluginInterface* createPlugin()        { return new ProjectTreePluginImpl(); }
-extern "C" void destroyPlugin(fw::PluginInterface* p) { delete p; }
+extern "C" FW_PLUGIN_EXPORT fw::PluginInterface* createPlugin()        { return new ProjectTreePluginImpl(); }
+extern "C" FW_PLUGIN_EXPORT void destroyPlugin(fw::PluginInterface* p) { delete p; }

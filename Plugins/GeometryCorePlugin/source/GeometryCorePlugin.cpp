@@ -137,5 +137,5 @@ private:
     youngcad::CadCommandDomain  m_cadDomain_;
 };
 
-extern "C" PluginInterface* createPlugin()        { return new GeometryCorePluginImpl(); }
-extern "C" void destroyPlugin(PluginInterface* p) { delete p; }
+extern "C" FW_PLUGIN_EXPORT fw::PluginInterface* createPlugin()        { return new GeometryCorePluginImpl(); }
+extern "C" FW_PLUGIN_EXPORT void destroyPlugin(fw::PluginInterface* p) { delete p; }

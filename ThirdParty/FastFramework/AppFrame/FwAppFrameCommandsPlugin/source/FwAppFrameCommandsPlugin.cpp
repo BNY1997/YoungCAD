@@ -22,5 +22,5 @@ private:
     fw::appframe::SysCommandDomain domain_;
 };
 
-extern "C" PluginInterface* createPlugin()       { return new FwAppFrameCommandsPlugin(); }
-extern "C" void destroyPlugin(PluginInterface* p) { delete p; }
+extern "C" FW_PLUGIN_EXPORT PluginInterface* createPlugin()       { return new FwAppFrameCommandsPlugin(); }
+extern "C" FW_PLUGIN_EXPORT void destroyPlugin(PluginInterface* p) { delete p; }

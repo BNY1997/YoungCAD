@@ -9,7 +9,13 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QMessageBox>
 #include <QSurfaceFormat>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 int main(int argc, char* argv[])
 {
@@ -22,45 +28,72 @@ int main(int argc, char* argv[])
     format.setProfile(QSurfaceFormat::CompatibilityProfile);
     QSurfaceFormat::setDefaultFormat(format);
 
-    // 1. 启动控制台引擎
     fw::ConsoleEngine::instance().start();
 
-    // 2. 创建主窗口
     YoungCADMainWindow mainWindow;
 
-    // 3. 创建项目并注册到 DataCenter
     youngcad::YoungCADProject project;
     fw::DataCenter::instance().registerProject(&project);
 
-    // 4. 加载插件
     auto& pm = fw::PluginManager::instance();
     const QString binDir = QCoreApplication::applicationDirPath();
 
-    auto loadPlugin = [&](const QString& name) -> bool {
-        const std::string path =
-            QDir(binDir).filePath(name + ".dll").toStdString();
+    QStringList failedPlugins;
+
+    auto loadPlugin = [&](const QString& name) {
+        const QString dllPath = QDir(binDir).filePath(name + ".dll");
+        const std::string path = dllPath.toStdString();
+
         if (!pm.loadPlugin(fw::PathObject(path)))
         {
-            fw::ConsoleEngine::instance().outputWarning(
-                fw::String("插件加载失败: ") + fw::String(name.toStdString()));
-            return false;
+#ifdef _WIN32
+            const DWORD err = GetLastError();
+            qCritical("插件加载失败: %s  (GetLastError=%lu  path=%s)",
+                      qPrintable(name), err, path.c_str());
+            failedPlugins << QString("%1 (error %2)").arg(name).arg(err);
+#else
+            qCritical("插件加载失败: %s", qPrintable(name));
+            failedPlugins << name;
+#endif
         }
-        return true;
+        else
+        {
+            qDebug("插件已加载: %s", qPrintable(name));
+        }
     };
 
-    // FastFramework 标准插件（直接复用）
     loadPlugin("FwConsolePlugin");
     loadPlugin("FwAppFrameCommandsPlugin");
-
-    // YoungCAD 自有插件
     loadPlugin("GeometryCorePlugin");
     loadPlugin("OSGViewerPlugin");
     loadPlugin("ProjectTreePlugin");
 
-    // 5. 所有插件加载完成后，从 PanelRegistry 注册面板到主窗口
-    for (const auto& entry : youngcad::PanelRegistry::instance().panels())
+    // 显示加载失败的插件（如有）
+    if (!failedPlugins.isEmpty())
+    {
+        QMessageBox::warning(&mainWindow, "插件加载失败",
+            "以下插件无法加载，部分功能不可用：\n" + failedPlugins.join("\n"));
+    }
+
+    const auto& panels = youngcad::PanelRegistry::instance().panels();
+
+    // 失败时弹窗提示
+    if (!failedPlugins.isEmpty())
+    {
+        QMessageBox::warning(nullptr, "插件加载失败",
+            "以下插件无法加载：\n" + failedPlugins.join("\n") +
+            "\n\n已加载插件: " + QString::number(pm.loadedPlugins().size()) +
+            "\nPanelRegistry 面板数: " + QString::number(static_cast<int>(panels.size())));
+    }
+
+    for (const auto& entry : panels)
     {
         auto* widget = reinterpret_cast<QWidget*>(entry.widgetPtr);
+        qDebug("  面板: %s  type=%d  widget=%p",
+               entry.title.c_str(),
+               static_cast<int>(entry.type),
+               static_cast<void*>(widget));
+
         if (entry.type == youngcad::PanelType::Workspace)
             mainWindow.addWorkspaceWidgetDirect(widget);
         else
@@ -69,7 +102,6 @@ int main(int argc, char* argv[])
                 QString::fromStdString(entry.dockArea));
     }
 
-    // 6. 显示主窗口
     mainWindow.show();
 
     const int result = app.exec();

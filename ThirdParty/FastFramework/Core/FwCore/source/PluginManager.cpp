@@ -72,7 +72,14 @@ bool PluginManager::loadPlugin(const PathObject& libPath)
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     auto handle = openLib(libPath.path().c_str());
-    if (!handle) return false;
+    if (!handle)
+    {
+#ifdef _WIN32
+        // GetLastError() gives the Win32 error code for LoadLibraryA failure
+        (void)GetLastError(); // caller reads it after loadPlugin returns false
+#endif
+        return false;
+    }
 
     auto create  = reinterpret_cast<CreatePluginFn>(getSymbol(handle, "createPlugin"));
     auto destroy = reinterpret_cast<DestroyPluginFn>(getSymbol(handle, "destroyPlugin"));

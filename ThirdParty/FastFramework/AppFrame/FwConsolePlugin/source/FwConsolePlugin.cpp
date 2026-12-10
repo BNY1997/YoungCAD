@@ -13,5 +13,5 @@ public:
     void shutdown() override {}
 };
 
-extern "C" PluginInterface* createPlugin()  { return new FwConsolePlugin(); }
-extern "C" void destroyPlugin(PluginInterface* p) { delete p; }
+extern "C" FW_PLUGIN_EXPORT PluginInterface* createPlugin()  { return new FwConsolePlugin(); }
+extern "C" FW_PLUGIN_EXPORT void destroyPlugin(PluginInterface* p) { delete p; }
