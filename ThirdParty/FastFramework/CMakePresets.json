@@ -1,0 +1,74 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "develop-default",
+      "hidden": true,
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_DEBUG_POSTFIX": "d",
+        "CMAKE_RELWITHDEBINFO_POSTFIX": "rd"
+      }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "unknown-windows-clangcl",
+      "displayName": "Windows clang-cl",
+      "inherits": ["develop-default", "windows-base"],
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl"
+      }
+    },
+    {
+      "name": "TEST-develop-windows-clangcl",
+      "displayName": "Windows clang-cl (with tests)",
+      "inherits": "unknown-windows-clangcl",
+      "cacheVariables": {
+        "BUILD_TESTING": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "unknown-windows-clangcl-Debug",
+      "configurePreset": "unknown-windows-clangcl",
+      "configuration": "Debug"
+    },
+    {
+      "name": "unknown-windows-clangcl-Release",
+      "configurePreset": "unknown-windows-clangcl",
+      "configuration": "Release"
+    },
+    {
+      "name": "unknown-windows-clangcl-RelWithDebInfo",
+      "configurePreset": "unknown-windows-clangcl",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "TEST-develop-windows-clangcl-Debug",
+      "configurePreset": "TEST-develop-windows-clangcl",
+      "configuration": "Debug"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "TEST-develop-windows-clangcl-Debug",
+      "configurePreset": "TEST-develop-windows-clangcl",
+      "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

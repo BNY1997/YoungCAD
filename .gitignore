@@ -15,3 +15,4 @@ bin/
 .vs/
 packages/
 .*/
+ThirdParty/FastFramework/.git/

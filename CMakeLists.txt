@@ -13,10 +13,12 @@ project(SDK
 )
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/build/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/build/bin)
 if(CMAKE_CONFIGURATION_TYPES)
   foreach(config ${CMAKE_CONFIGURATION_TYPES})
     string(TOUPPER "${config}" config_upper)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${config_upper} ${CMAKE_SOURCE_DIR}/build/bin/${CMAKE_BUILD_TYPE})
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_${config_upper} ${CMAKE_SOURCE_DIR}/build/bin/${CMAKE_BUILD_TYPE})
   endforeach()
 endif()
 
@@ -29,14 +31,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 option(BUILD_TESTING "Enable testing" ON)
 
-# cmake构建过程中，要做以下的事情：
-# 1. 项目中的一些选项变量的设置
-# 2. 恢复nuget包
-# 3. 设置Qt相关的环境
-# 4. 设置oda相关的变量
-# 5. 添加子文件夹
-
-# 1. 工程中的一些选项
+# 1. 工程选项
 include(cmake/ProjectSettings.cmake)
 
 set(OSG_VERSION 3.6.8)
@@ -46,24 +41,29 @@ find_package(Qt5
     Core OpenGL PrintSupport Widgets Xml Concurrent Sql Qml Network
   REQUIRED
 )
-# TODO: remove since VS 2019
 if (MSVC AND (MSVC_VERSION VERSION_LESS 1920) AND (Qt5_VERSION VERSION_GREATER_EQUAL 5.12))
-  # https://bugreports.qt.io/browse/QTBUG-72073
   target_compile_definitions(Qt5::Core INTERFACE "QT_NO_FLOAT16_OPERATORS")
 endif()
 
-#find_package(LsLandxmlParser REQUIRED)
-
 find_package(OSG REQUIRED)
-# OpenCASCADE
+
 list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/packages/OCC/cmake")
 find_package(OpenCASCADE REQUIRED)
-#设置公共目录头文文件路径
-# SET(COMMON_INCLUDE ${CMAKE_SOURCE_DIR}/Common/include)
-# SET(TOOL_INCLUDE ${CMAKE_SOURCE_DIR}/BasePlugin/include)
 
-# 6. 添加子文件夹
-add_subdirectory(Platform)                    # SiteOffice最底层的基础设施工具模块
-add_subdirectory(Common)
+# ── 2. 引入 FastFramework（本地副本，ThirdParty/FastFramework）────────────────
+set(FastFramework_VERSION "1.0.0")
+set(_ycad_BUILD_TESTING ${BUILD_TESTING})
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+add_subdirectory(ThirdParty/FastFramework)
+set(BUILD_TESTING ${_ycad_BUILD_TESTING} CACHE BOOL "" FORCE)
+
+# ── 3. YoungCAD 子模块 ───────────────────────────────────────────────────────
+add_subdirectory(Core)
 add_subdirectory(GeometryCore)
 add_subdirectory(AgentHost)
+add_subdirectory(Plugins)
+add_subdirectory(AppShell)
+
+# ── 旧模块（源文件供插件引用，不再单独构建）────────────────────────────────────
+# add_subdirectory(Platform)
+# add_subdirectory(Common)

@@ -1,0 +1,3 @@
+add_subdirectory(GeometryCorePlugin)
+add_subdirectory(OSGViewerPlugin)
+add_subdirectory(ProjectTreePlugin)
