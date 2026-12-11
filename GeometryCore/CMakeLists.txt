@@ -23,7 +23,19 @@ add_library(YoungCAD::GeometryCore ALIAS ${PROJECT_NAME})
 target_include_directories(${PROJECT_NAME}
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/source   # OccConvert.h
 )
+
+if(MSVC)
+    target_compile_options(${PROJECT_NAME} PRIVATE /W3 /utf-8 /wd4251 /wd4275)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        UNICODE _UNICODE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+endif()
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 target_link_libraries(${PROJECT_NAME}
     PUBLIC

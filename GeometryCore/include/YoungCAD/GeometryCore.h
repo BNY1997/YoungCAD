@@ -82,7 +82,7 @@ public:
                             const std::string& path) const;
 
 private:
-    class Impl;
+    struct Impl;
     Impl* m_impl;
 };
 
