@@ -2,7 +2,8 @@
 #define OSGWidget_h__
 
 #include <QPoint>
-#include <QGLWidget>
+#include <QOpenGLWidget>
+#include <QSurfaceFormat>
 
 #include <osg/ref_ptr>
 #include <osg/Node>
@@ -12,7 +13,7 @@
 #include <osgViewer/GraphicsWindow>
 #include <osgViewer/CompositeViewer>
 
-class OSGWidget : public QGLWidget
+class OSGWidget : public QOpenGLWidget
 {
 	Q_OBJECT
 
@@ -44,9 +45,8 @@ signals:
 protected:
 
 	virtual void initializeGL() override;
-	virtual void paintEvent(QPaintEvent* paintEvent);
-	virtual void paintGL();
-	virtual void resizeGL(int width, int height);
+	virtual void paintGL() override;
+	virtual void resizeGL(int width, int height) override;
 
 	virtual void keyPressEvent(QKeyEvent* event);
 	virtual void keyReleaseEvent(QKeyEvent* event);
@@ -70,8 +70,9 @@ private:
 	osgGA::EventQueue* getEventQueue() const;
 
 	osg::ref_ptr<osgViewer::GraphicsWindowEmbedded> graphicsWindow_;
-	// CompositeViewer 配合 QGLWidget（直接 framebuffer）使用。
-	// 注意：不能与 QOpenGLWidget（FBO 机制）搭配，会导致事件循环冻结。
+	// CompositeViewer 配合 QOpenGLWidget（FBO 机制）使用。
+	// paintGL() 进入时查询 Qt 绑定的 FBO ID，通过 osg::State::setDefaultFboId()
+	// 注入 OSG，确保 OSG 渲染到 Qt 的合成帧缓冲而非 framebuffer 0。
 	osg::ref_ptr<osgViewer::CompositeViewer> viewer_;
 
 	QPoint selectionStart_;

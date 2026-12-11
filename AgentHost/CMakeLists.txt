@@ -22,3 +22,10 @@ target_link_libraries(${PROJECT_NAME}
 if(WIN32)
     target_link_libraries(${PROJECT_NAME} PRIVATE ws2_32)
 endif()
+
+# ── OCC 运行时部署（YoungCADKernel 通过 GeometryCore 依赖 OCC DLL）───────────
+if(WIN32)
+    include(YoungCADDeploy)
+    ycad_deploy_occ(${PROJECT_NAME})
+    ycad_deploy_freetype(${PROJECT_NAME})
+endif()

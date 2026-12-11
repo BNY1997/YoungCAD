@@ -115,19 +115,16 @@ osg::Node* findByModelIdRecursive(osg::Node* node, int modelId)
 
 OSGWidget::OSGWidget(QWidget* parent,
 	Qt::WindowFlags f)
-	: QGLWidget(parent,
-		nullptr,
-		f)
+	: QOpenGLWidget(parent, f)
 	, selectionActive_(false)
 	, selectionFinished_(true)
 {
-	// 显式设置 QGLFormat：双缓冲 + 深度缓冲。
-	// 软件渲染（opengl32sw）环境下必须显式启用，否则渲染结果不显示。
-	QGLFormat glFormat;
-	glFormat.setDoubleBuffer(true);
-	glFormat.setDepth(true);
-	glFormat.setRgba(true);
-	this->setFormat(glFormat);
+	// QSurfaceFormat 替代已废弃的 QGLFormat。
+	QSurfaceFormat fmt;
+	fmt.setDepthBufferSize(24);
+	fmt.setStencilBufferSize(8);
+	fmt.setSwapBehavior(QSurfaceFormat::DoubleBuffer);
+	this->setFormat(fmt);
 
 	osg::DisplaySettings::instance()->setNumMultiSamples(1);
 
@@ -180,7 +177,7 @@ void OSGWidget::createOsgView()
 	stateSet->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
 	stateSet->setMode(GL_MULTISAMPLE, osg::StateAttribute::ON);
 
-	// 创建 CompositeViewer 并立即 SingleThreaded（QGLWidget 直接 framebuffer，兼容）
+	// 创建 CompositeViewer 并立即 SingleThreaded
 	viewer_ = new osgViewer::CompositeViewer;
 	viewer_->setThreadingModel(osgViewer::CompositeViewer::SingleThreaded);
 
@@ -219,23 +216,22 @@ void OSGWidget::initializeGL()
 	createOsgView();
 }
 
-void OSGWidget::paintEvent(QPaintEvent* /*paintEvent*/)
-{
-	// 显式控制渲染流程：makeCurrent → 渲染 → swapBuffers → doneCurrent。
-	// 确保 OSG 渲染结果正确交换到前缓冲显示。
-	makeCurrent();
-	paintGL();
-	swapBuffers();
-	doneCurrent();
-}
-
 void OSGWidget::paintGL()
 {
 	if (!viewer_.valid())
 		createOsgView();
 
-	if (viewer_.valid())
-		viewer_->frame();
+	if (!viewer_.valid())
+		return;
+
+	// QOpenGLWidget 在进入 paintGL() 前已绑定自己的 FBO。
+	// 查询当前绑定的 FBO ID，注入 OSG，使其渲染到该 FBO 而非 framebuffer 0。
+	GLint fboId = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fboId);
+	if (graphicsWindow_.valid())
+		graphicsWindow_->setDefaultFboId(static_cast<GLuint>(fboId));
+
+	viewer_->frame();
 }
 
 void OSGWidget::resizeGL(int width, int height)
@@ -416,7 +412,7 @@ void OSGWidget::wheelEvent(QWheelEvent* event)
 		return;
 
 	event->accept();
-	int delta = event->delta();
+	int delta = event->angleDelta().y();
 
 	osgGA::GUIEventAdapter::ScrollingMotion motion = delta > 0 ? osgGA::GUIEventAdapter::SCROLL_UP
 		: osgGA::GUIEventAdapter::SCROLL_DOWN;
@@ -426,7 +422,7 @@ void OSGWidget::wheelEvent(QWheelEvent* event)
 
 bool OSGWidget::event(QEvent* event)
 {
-	bool handled = QGLWidget::event(event);
+	bool handled = QOpenGLWidget::event(event);
 
 	// This ensures that the OSG widget is always going to be repainted after the
 	// user performed some interaction. Doing this in the event handler ensures
